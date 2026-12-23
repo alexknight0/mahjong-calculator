@@ -1,0 +1,30 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Alex (the admin) is always approved; everyone else must be in config/access.emails
+    // (lower-case), which only Alex can read or edit (from the Access page on Home).
+    function signedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function email() {
+      return request.auth.token.email.lower();
+    }
+    function isAdmin() {
+      return signedIn() && email() == 'octopus0246@gmail.com';
+    }
+    function approved() {
+      return isAdmin() || (signedIn()
+        && exists(/databases/$(database)/documents/config/access)
+        && email() in get(/databases/$(database)/documents/config/access).data.emails);
+    }
+
+    match /config/access {
+      allow read, write: if isAdmin();
+    }
+
+    // Each person's sessions and photos, in their own folder only.
+    match /users/{uid}/{document=**} {
+      allow read, write: if approved() && request.auth.uid == uid;
+    }
+  }
+}

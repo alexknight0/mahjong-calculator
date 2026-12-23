@@ -3,6 +3,8 @@ import {
   HK_TABLES, HK_DEFAULTS, HK_PATTERNS, hkValue, hkDeltas,
   HAN_CHOICES, FU_CHOICES, riichiBase, riichiLimitName, riichiWin, riichiDraw,
 } from "./scoring.js";
+import { getBlob, putBlob, delBlob, shrink } from "./photos.js";
+import * as sync from "./sync.js";
 
 // ---------------------------------------------------------------- state
 
@@ -17,42 +19,85 @@ function defaultNames() {
   return ["Player 1", "Player 2", "Player 3", "Player 4"];
 }
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-// A session is one sitting of play. id/started/photos let it be kept, listed and tallied later.
-function newHK(names, settings) {
-  return { id: uid(), started: new Date().toISOString(), photos: [], names: names || defaultNames(), scores: [0, 0, 0, 0], history: [], settings: { ...HK_DEFAULTS, ...settings } };
-}
-function newRI(names, start = 25000) {
-  return { id: uid(), started: new Date().toISOString(), photos: [], names: names || defaultNames(), start, scores: [start, start, start, start], idx: 0, honba: 0, sticks: 0, history: [] };
+
+// A session is one sitting of play. All of them are kept (state.sessions.hk / .ri) and synced
+// one by one: `updated` says which copy is newer, `synced` (this device only) is the `updated`
+// that was last sent, `done` means finished, `deleted` is kept as a marker so other devices
+// delete it too. The current session is the newest open one that has something in it.
+function newSession(mode, from) {
+  const base = { id: uid(), mode, started: new Date().toISOString(), updated: Date.now(), done: false, deleted: false, photos: [], names: from ? [...from.names] : defaultNames(), history: [] };
+  if (mode === "hk") return { ...base, scores: [0, 0, 0, 0], settings: { ...HK_DEFAULTS, ...from?.settings } };
+  const start = from?.start ?? 25000;
+  return { ...base, start, scores: [start, start, start, start], idx: 0, honba: 0, sticks: 0 };
 }
 
-let state = load() || { mode: "hk", hk: newHK(), ri: newRI(), past: { hk: [], ri: [] } };
+let state = load() || { mode: "hk", sessions: { hk: [], ri: [] }, lastPull: 0 };
 
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && s.hk && s.ri) {
-      // Saves from before sessions existed lack these fields.
-      s.past = s.past || { hk: [], ri: [] };
-      for (const m of ["hk", "ri"]) {
-        for (const g of [s[m], ...s.past[m]]) {
-          g.id = g.id || uid();
-          g.started = g.started || new Date().toISOString();
-          g.photos = g.photos || [];
-          if (m === "hk") g.settings = { ...HK_DEFAULTS, ...g.settings };
-        }
-      }
+    if (!s) return null;
+    if (s.sessions) {
+      for (const m of ["hk", "ri"]) for (const g of s.sessions[m]) fix(g, m);
+      s.lastPull = s.lastPull || 0;
       return s;
+    }
+    if (s.hk && s.ri) {
+      // Saved before sessions were a list: one current game plus past ones.
+      const out = { mode: s.mode || "hk", sessions: { hk: [], ri: [] }, lastPull: 0 };
+      for (const m of ["hk", "ri"]) {
+        for (const g of s.past?.[m] || []) out.sessions[m].push(fix({ ...g, done: true, updated: Date.parse(g.started) || Date.now() }, m));
+        out.sessions[m].push(fix({ ...s[m], done: false, updated: Date.now() }, m));
+      }
+      return out;
     }
   } catch {
     // Corrupt or missing save: start fresh.
   }
   return null;
 }
-function save() {
+function fix(g, m) {
+  g.id = g.id || uid();
+  g.mode = m;
+  g.started = g.started || new Date().toISOString();
+  g.photos = g.photos || [];
+  g.done = !!g.done;
+  g.deleted = !!g.deleted;
+  g.updated = g.updated || Date.parse(g.started) || Date.now();
+  if (m === "hk") g.settings = { ...HK_DEFAULTS, ...g.settings };
+  return g;
+}
+function persist() {
   localStorage.setItem(KEY, JSON.stringify(state));
 }
+// Call after changing sessions: stamps them as changed, saves, and asks for a sync.
+function commit(...gs) {
+  const t = Date.now();
+  for (const g of gs.length ? gs : [game()]) g.updated = t;
+  persist();
+  sync.request();
+}
 
-const game = () => state[state.mode];
+const isEmpty = (g) => !g.history.length && !g.photos.length;
+const live = (m = state.mode) => state.sessions[m].filter((g) => !g.deleted);
+function currentOf(m) {
+  const open = live(m).filter((g) => !g.done).sort((a, b) => (isEmpty(a) ? 0 : 1) - (isEmpty(b) ? 0 : 1) || a.updated - b.updated);
+  if (open.length) return open[open.length - 1];
+  const prev = live(m).sort((a, b) => a.updated - b.updated).pop();
+  const fresh = newSession(m, prev);
+  state.sessions[m].push(fresh);
+  return fresh;
+}
+// Empty sessions that were never sent anywhere are just clutter.
+function prune() {
+  for (const m of ["hk", "ri"]) {
+    const cur = currentOf(m);
+    state.sessions[m] = state.sessions[m].filter((g) => g.id === cur.id || g.deleted || g.synced || !isEmpty(g));
+  }
+}
+prune();
+
+const game = () => currentOf(state.mode);
 // What a hand changes (so Undo can put it back). Names, settings and history are not part of it.
 const snap = (g) => JSON.stringify({ scores: g.scores, idx: g.idx, honba: g.honba, sticks: g.sticks });
 const dealerSeat = (g) => g.idx % 4;
@@ -128,7 +173,7 @@ $("#seats").addEventListener("change", (e) => {
   const i = e.target.dataset.seat;
   if (i === undefined) return;
   game().names[+i] = e.target.value;
-  save();
+  commit();
   render();
 });
 $("#seats").addEventListener("keydown", (e) => {
@@ -138,7 +183,7 @@ $("#tabs").addEventListener("click", (e) => {
   const m = e.target.closest("button")?.dataset.mode;
   if (!m) return;
   state.mode = m;
-  save();
+  persist();
   render();
 });
 $("#undo").addEventListener("click", () => {
@@ -146,7 +191,7 @@ $("#undo").addEventListener("click", () => {
   const last = g.history.pop();
   if (!last) return;
   Object.assign(g, JSON.parse(last.before));
-  save();
+  commit();
   render();
   toast("Undid the last hand");
 });
@@ -373,7 +418,7 @@ function saveHand() {
     if (!h.tenpai.has(dealerSeat(g))) g.idx++;
   }
   g.history.push({ text: r.text, deltas: r.deltas, before });
-  save();
+  commit();
   dlg.close();
   render();
 }
@@ -421,7 +466,7 @@ $("#settings").addEventListener("change", (e) => {
   } else {
     g.start = Math.max(0, Math.round(Number(e.target.value) || 0));
   }
-  save();
+  commit();
   render();
 });
 $("#settings").addEventListener("toggle", (e) => {
@@ -434,23 +479,22 @@ $("#menu").addEventListener("click", () => {
 $("#menu-close").addEventListener("click", () => menu.close());
 $("#new-game").addEventListener("click", () => {
   const g = game();
-  const used = g.history.length || g.photos.length;
-  if (used && !confirm("Finish this session and start a new one? This one is kept under “Totals & past sessions”.")) return;
-  archiveCurrent();
-  state[state.mode] = state.mode === "hk" ? newHK(g.names, g.settings) : newRI(g.names, g.start);
-  save();
+  if (isEmpty(g)) {
+    menu.close();
+    return toast("This session is still empty");
+  }
+  if (!confirm("Finish this session and start a new one? This one is kept under “Totals & past sessions”.")) return;
+  g.done = true;
+  const fresh = newSession(state.mode, g);
+  state.sessions[state.mode].push(fresh);
+  commit(g, fresh);
   menu.close();
   render();
 });
 
 // ---------------------------------------------------------------- sessions and running totals
 
-// Moves the current session into the kept list (empty ones are dropped).
-function archiveCurrent() {
-  const g = game();
-  if (g.history.length || g.photos.length) state.past[state.mode].push(g);
-}
-const findSession = (id) => [game(), ...state.past[state.mode]].find((x) => x.id === id);
+const findSession = (id) => live().find((x) => x.id === id);
 const isCurrent = (g) => g.id === game().id;
 const dateLabel = (iso) => new Date(iso).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 // Riichi totals are points won or lost against the starting score.
@@ -458,7 +502,7 @@ const netScore = (g, i) => g.scores[i] - (state.mode === "ri" ? g.start : 0);
 
 function tallyRows() {
   const rows = new Map();
-  for (const g of [...state.past[state.mode], game()]) {
+  for (const g of live()) {
     if (!g.history.length) continue;
     g.names.forEach((n, i) => {
       const name = n.trim() || `Player ${i + 1}`;
@@ -476,8 +520,8 @@ const sessions = $("#sessions-dialog");
 
 function renderSessions() {
   const rows = tallyRows();
-  const past = [...state.past[state.mode]].sort((a, b) => b.started.localeCompare(a.started));
-  const all = [game(), ...past].filter((g, i) => i > 0 || g.history.length || g.photos.length);
+  const cur = game();
+  const all = live().filter((g) => !isEmpty(g)).sort((a, b) => (b.id === cur.id) - (a.id === cur.id) || b.started.localeCompare(a.started));
   const title = state.mode === "hk" ? "Hong Kong" : "Riichi";
   $("#sessions-body").innerHTML = `<h2>${title} totals</h2>
     ${rows.length ? `<table class="tally"><thead><tr><th>Player</th><th>Sessions</th><th>${state.mode === "ri" ? "Net points" : "Total"}</th></tr></thead><tbody>${rows
@@ -535,15 +579,17 @@ $("#session-body").addEventListener("click", (e) => {
   else if (id === "session-delete") {
     if (!confirm("Delete this session and its photos for good?")) return;
     g.photos.forEach(deletePhoto);
-    state.past[state.mode] = state.past[state.mode].filter((x) => x.id !== g.id);
-    save();
+    g.photos = [];
+    g.history = [];
+    g.deleted = true;
+    commit(g);
     sdlg.close();
     renderSessions();
   } else if (id === "session-continue") {
-    archiveCurrent();
-    state.past[state.mode] = state.past[state.mode].filter((x) => x.id !== g.id);
-    state[state.mode] = g;
-    save();
+    const cur = game();
+    cur.done = true;
+    g.done = false;
+    commit(cur, g);
     sdlg.close();
     sessions.close();
     render();
@@ -556,46 +602,23 @@ sdlg.addEventListener("close", () => {
 });
 
 // ---------------------------------------------------------------- photos
-// Photos are kept in this browser's IndexedDB (localStorage is too small), shrunk to at most
-// 1600 px first. They are not synced to other devices.
+// Photos are kept in this browser's IndexedDB (photos.js) and copied to Firestore by sync.js.
+// One added on another device is fetched from there the first time it's shown.
 
-const dbReady = new Promise((resolve, reject) => {
-  const req = indexedDB.open("mahjong-calculator", 1);
-  req.onupgradeneeded = () => req.result.createObjectStore("photos");
-  req.onsuccess = () => resolve(req.result);
-  req.onerror = () => reject(req.error);
-});
-async function idb(mode, fn) {
-  const db = await dbReady;
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction("photos", mode);
-    const req = fn(tx.objectStore("photos"));
-    tx.oncomplete = () => resolve(req?.result);
-    tx.onerror = () => reject(tx.error);
-  });
-}
 const urls = new Map();
 async function photoUrl(id) {
   if (urls.has(id)) return urls.get(id);
-  const blob = await idb("readonly", (st) => st.get(id));
+  const blob = (await getBlob(id)) || (await sync.fetchPhoto(id));
   if (!blob) return "";
   const u = URL.createObjectURL(blob);
   urls.set(id, u);
   return u;
 }
 function deletePhoto(id) {
-  idb("readwrite", (st) => st.delete(id)).catch(() => {});
+  delBlob(id).catch(() => {});
+  sync.deletePhoto(id);
   if (urls.has(id)) URL.revokeObjectURL(urls.get(id));
   urls.delete(id);
-}
-async function shrink(file) {
-  const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
-  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
-  const c = document.createElement("canvas");
-  c.width = Math.round(bmp.width * k);
-  c.height = Math.round(bmp.height * k);
-  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
-  return new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error("encode"))), "image/jpeg", 0.85));
 }
 
 let photoTarget = null;
@@ -613,7 +636,7 @@ $("#photo-input").addEventListener("change", async (e) => {
     try {
       const id = uid();
       const blob = await shrink(f);
-      await idb("readwrite", (st) => st.put(blob, id));
+      await putBlob(id, blob);
       g.photos.push(id);
       added++;
     } catch (err) {
@@ -622,7 +645,7 @@ $("#photo-input").addEventListener("change", async (e) => {
     }
   }
   if (!added) return;
-  save();
+  commit(g);
   render();
   if (sdlg.open) renderSession();
   if (sessions.open) renderSessions();
@@ -640,7 +663,7 @@ function renderPhotos(box, g) {
 document.addEventListener("click", (e) => {
   const id = e.target.closest("[data-photo]")?.dataset.photo;
   if (!id) return;
-  const g = [game(), ...state.past[state.mode]].find((x) => x.photos.includes(id));
+  const g = live().find((x) => x.photos.includes(id));
   if (!g) return;
   openPhoto(g, id);
 });
@@ -659,12 +682,97 @@ $("#photo-delete").addEventListener("click", () => {
   const id = pdlg.dataset.pid;
   if (g) g.photos = g.photos.filter((x) => x !== id);
   deletePhoto(id);
-  save();
+  if (g) commit(g);
   pdlg.close();
   render();
   if (sdlg.open) renderSession();
   if (sessions.open) renderSessions();
 });
+
+// ---------------------------------------------------------------- sync (sync.js)
+
+// What sync.js needs from the app. Remote sessions replace local ones only when newer.
+const syncHandlers = {
+  getLastPull: () => state.lastPull,
+  setLastPull(n) {
+    state.lastPull = n;
+    persist();
+  },
+  applyRemote(r) {
+    const arr = state.sessions[r.mode];
+    if (!arr) return false;
+    const i = arr.findIndex((x) => x.id === r.id);
+    if (i >= 0 && arr[i].updated >= r.updated) return false;
+    fix(r, r.mode);
+    r.synced = r.updated;
+    // Photos removed on another device go from this one too.
+    for (const id of i >= 0 ? arr[i].photos : []) {
+      if (!r.photos.includes(id)) {
+        delBlob(id).catch(() => {});
+        urls.delete(id);
+      }
+    }
+    if (i >= 0) arr[i] = r;
+    else arr.push(r);
+    persist();
+    return true;
+  },
+  dirty: () => [...state.sessions.hk, ...state.sessions.ri].filter((g) => g.updated > (g.synced || 0) && (g.deleted || !isEmpty(g))),
+  markSynced(id, updated) {
+    const g = [...state.sessions.hk, ...state.sessions.ri].find((x) => x.id === id);
+    if (g) g.synced = updated;
+    persist();
+  },
+  photoIds: () => [...state.sessions.hk, ...state.sessions.ri].filter((g) => !g.deleted).flatMap((g) => g.photos),
+  onRemoteChange() {
+    prune();
+    persist();
+    render();
+    if (sessions.open) renderSessions();
+    if (sdlg.open) renderSession();
+  },
+  onStatus: renderSyncStatus,
+};
+
+const accountDlg = $("#account-dialog");
+let syncStatus = { state: "loading" };
+
+function renderSyncStatus(st) {
+  syncStatus = st;
+  const btn = $("#sync");
+  btn.dataset.state = st.state;
+  btn.title = { ok: "Synced", syncing: "Syncing…", signedout: "Sign in to sync", denied: "No access to sync", error: "Sync problem", off: "Sync unavailable", loading: "Sync loading…" }[st.state];
+  if (accountDlg.open) renderAccount();
+}
+function renderAccount() {
+  const st = syncStatus;
+  let body;
+  if (st.state === "signedout") {
+    body = `<p>Sign in with Google to keep your games and photos in step on all your devices. Everything also works without signing in; it just stays on this device.</p>
+      <div class="actions"><button type="button" data-acc="close">Not now</button><button type="button" data-acc="in" class="primary">Sign in with Google</button></div>`;
+  } else if (st.state === "off" || st.state === "loading") {
+    body = `<p>${esc(st.message || "Sync is loading…")}</p><div class="actions"><button type="button" data-acc="close" class="primary">Close</button></div>`;
+  } else {
+    const line = { ok: `Synced${st.at ? " at " + new Date(st.at).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" }) : ""}.`, syncing: "Syncing…" }[st.state] || st.message || "";
+    body = `<p>Signed in as <b>${esc(st.email)}</b>.</p><p class="${st.state === "denied" || st.state === "error" ? "error" : "note"}">${esc(line)}</p>
+      <div class="actions"><button type="button" data-acc="out" class="danger">Sign out</button><button type="button" data-acc="now">Sync now</button><button type="button" data-acc="close" class="primary">Close</button></div>`;
+  }
+  $("#account-body").innerHTML = `<h2>Sync</h2>${body}`;
+}
+$("#sync").addEventListener("click", () => {
+  renderAccount();
+  accountDlg.showModal();
+});
+$("#account-body").addEventListener("click", (e) => {
+  const a = e.target.closest("button")?.dataset.acc;
+  if (a === "close") accountDlg.close();
+  else if (a === "in") sync.signIn();
+  else if (a === "out") {
+    if (confirm("Sign out? Your games and photos stay on this device.")) sync.signOut();
+  } else if (a === "now") sync.request(0);
+});
+
+sync.initSync(syncHandlers);
 
 // ---------------------------------------------------------------- version check
 // The update light is shared by Alex's Pages sites (github.com/alexknight0/pages-common).

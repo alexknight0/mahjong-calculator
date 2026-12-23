@@ -174,3 +174,17 @@ input[type="checkbox"] { accent-color: var(--brass); width: 18px; height: 18px; 
 .preview .head:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
 .stepper { flex-wrap: wrap; }
 .stepper [data-act="calc"] { flex: 1 1 100%; margin: 4px 0 0; }
+
+/* sync button: a cloud with a status dot */
+.syncbtn { margin-left: auto; position: relative; width: 34px; height: 34px; border-radius: 10px; border: 0; background: none; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
+.syncbtn + .version { margin-left: 0; }
+.syncbtn svg { width: 24px; height: 24px; }
+.syncbtn i { position: absolute; right: 5px; bottom: 6px; width: 9px; height: 9px; border-radius: 50%; background: transparent; border: 2px solid transparent; }
+.syncbtn[data-state="ok"] { color: var(--plus); }
+.syncbtn[data-state="ok"] i { background: #2da44e; border-color: var(--felt-2); }
+.syncbtn[data-state="syncing"] i { border-color: #f59e0b; border-top-color: transparent; animation: spin .8s linear infinite; }
+.syncbtn[data-state="signedout"] svg { opacity: .55; }
+.syncbtn[data-state="signedout"]::after { content: ""; position: absolute; left: 5px; right: 5px; top: 17px; border-top: 2px solid var(--muted); transform: rotate(-35deg); }
+.syncbtn[data-state="error"], .syncbtn[data-state="denied"] { color: var(--minus); }
+.syncbtn[data-state="error"] i, .syncbtn[data-state="denied"] i { background: #e5484d; border-color: var(--felt-2); }
+.syncbtn[data-state="off"], .syncbtn[data-state="loading"] { opacity: .4; }

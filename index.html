@@ -16,6 +16,7 @@
     <a class="home-link" href="../home/" aria-label="Home page (all sites)" title="Home page (all sites)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h5v-5.5h3V20h5V9.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
     <img class="logo" src="icon.svg" alt="">
     <h1>Mahjong Calculator</h1>
+    <button id="sync" type="button" class="syncbtn" data-state="loading" aria-label="Sync"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4 4 0 0 1-.6-7.96A5.5 5.5 0 0 1 17 8.5a4.5 4.5 0 0 1 .5 9z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><i></i></button>
     <button id="version" type="button" class="version" data-state="checking" aria-label="Checking for updates…"><i></i><span></span></button>
   </header>
 
@@ -56,6 +57,8 @@
     <img id="photo-img" alt="">
     <div class="actions"><button type="button" id="photo-delete" class="danger">Delete</button><button type="button" id="photo-close" class="primary">Close</button></div>
   </dialog>
+
+  <dialog id="account-dialog"><div id="account-body"></div></dialog>
 
   <dialog id="menu-dialog">
     <h2>Game</h2>
