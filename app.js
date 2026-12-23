@@ -161,7 +161,7 @@ let h = null; // the hand being entered
 function openHand(k) {
   kind = k;
   if (k === "hk-win") {
-    // faan is what gets scored. It is typed in directly, or filled in by "Calculate together" (calc).
+    // faan is what gets scored. It is typed in directly, or filled in by "Need help calculating?" (calc).
     h = { winner: 0, type: "discard", discarder: 1, faan: Math.max(1, game().settings.minFaan), calc: false, patterns: new Set(), other: 0 };
   } else if (k === "ri-win") {
     h = { winner: 0, type: "ron", discarder: 1, han: 1, fu: 30, riichi: new Set() };
@@ -258,7 +258,7 @@ function renderHand() {
   if (kind === "hk-win") {
     body += `<div class="field"><label for="faan">Faan</label>
       <div class="stepper"><button type="button" data-step="faan" data-val="-1" aria-label="Fewer">−</button><input id="faan" type="number" inputmode="numeric" min="0" max="99" step="1" value="${h.faan}"><button type="button" data-step="faan" data-val="1" aria-label="More">+</button>
-      <button type="button" class="ctl" data-act="calc">${h.calc ? "Hide calculator" : "Calculate together"}</button></div></div>`;
+      <button type="button" class="ctl" data-act="calc">${h.calc ? "Hide calculator" : "Need help calculating?"}</button></div></div>`;
     if (h.calc) {
       body += `<div class="field"><span class="lbl">Hands (tap to add their faan)</span><div class="seg chips">${hkPatterns()
         .map(([n, f], i) => `<button type="button" data-toggle="pattern" data-val="${i}" aria-pressed="${h.patterns.has(i)}">${esc(n)} · ${f}</button>`)

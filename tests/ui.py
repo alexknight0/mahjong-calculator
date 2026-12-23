@@ -38,7 +38,7 @@ with sync_playwright() as p:
     pg.fill("#faan", "5")
     assert not pg.locator("[data-act=save]").is_disabled()
     assert pg.locator("#hand-result").inner_text().count("24") >= 1  # 5 faan = 24 points
-    # Calculate together: chips fill the total; self-draw adds a faan
+    # Need help calculating?: chips fill the total; self-draw adds a faan
     assert pg.locator("[data-toggle=pattern]").count() == 0
     pg.click("[data-act=calc]")
     pg.click("[data-toggle=pattern][data-val='6']")  # all pungs 3
