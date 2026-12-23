@@ -38,6 +38,7 @@ function load() {
           g.id = g.id || uid();
           g.started = g.started || new Date().toISOString();
           g.photos = g.photos || [];
+          if (m === "hk") g.settings = { ...HK_DEFAULTS, ...g.settings };
         }
       }
       return s;
@@ -160,7 +161,8 @@ let h = null; // the hand being entered
 function openHand(k) {
   kind = k;
   if (k === "hk-win") {
-    h = { winner: 0, type: "discard", discarder: 1, patterns: new Set(), other: 0 };
+    // faan is what gets scored. It is typed in directly, or filled in by "Calculate together" (calc).
+    h = { winner: 0, type: "discard", discarder: 1, faan: Math.max(1, game().settings.minFaan), calc: false, patterns: new Set(), other: 0 };
   } else if (k === "ri-win") {
     h = { winner: 0, type: "ron", discarder: 1, han: 1, fu: 30, riichi: new Set() };
   } else {
@@ -170,7 +172,17 @@ function openHand(k) {
   dlg.showModal();
 }
 
-const hkFaan = () => [...h.patterns].reduce((a, i) => a + HK_PATTERNS[i][1], 0) + h.other;
+const hkFaan = () => h.faan;
+
+// The hand chips, plus the optional all-pairs hand when it's switched on in Advanced settings.
+function hkPatterns() {
+  const s = game().settings;
+  return s.allPairs ? [...HK_PATTERNS, ["All pairs 七對子", s.allPairsFaan]] : HK_PATTERNS;
+}
+const calcFaan = () => [...h.patterns].reduce((a, i) => a + hkPatterns()[i][1], 0) + h.other;
+function recalc() {
+  if (h.calc) h.faan = Math.min(99, calcFaan());
+}
 
 function hkTsumoPatternIndex() {
   return HK_PATTERNS.findIndex(([n]) => n.startsWith("Self-draw"));
@@ -221,6 +233,13 @@ function toggleBtns(g, field, set) {
     .join("")}</div>`;
 }
 
+// The preview and Save button, which can be redrawn alone while a number is being typed.
+function resultHtml(g, r) {
+  return preview(g, r.deltas, r.note ? `<div class="head"><span>${esc(r.note)}</span><span></span></div>` : "") +
+    (r.error ? `<p class="error">${esc(r.error)}</p>` : "") +
+    `<div class="actions"><button type="button" data-act="cancel">Cancel</button><button type="button" data-act="save" class="primary"${r.error ? " disabled" : ""}>Save hand</button></div>`;
+}
+
 function renderHand() {
   const g = game();
   const r = compute();
@@ -237,12 +256,16 @@ function renderHand() {
   }
 
   if (kind === "hk-win") {
-    body += `<div class="field"><span class="lbl">Hands (tap to add their faan)</span><div class="seg chips">${HK_PATTERNS
-      .map(([n, f], i) => `<button type="button" data-toggle="pattern" data-val="${i}" aria-pressed="${h.patterns.has(i)}">${esc(n)} · ${f}</button>`)
-      .join("")}</div></div>
-      <div class="field"><span class="lbl">Other faan (flowers, dragon, seat and round wind pungs)</span>
-        <div class="stepper"><button type="button" data-step="other" data-val="-1" aria-label="Fewer">−</button><output>${h.other}</output><button type="button" data-step="other" data-val="1" aria-label="More">+</button></div></div>
-      <div class="field"><span class="lbl">Total</span><span class="big">${hkFaan()} faan</span></div>`;
+    body += `<div class="field"><label for="faan">Faan</label>
+      <div class="stepper"><button type="button" data-step="faan" data-val="-1" aria-label="Fewer">−</button><input id="faan" type="number" inputmode="numeric" min="0" max="99" step="1" value="${h.faan}"><button type="button" data-step="faan" data-val="1" aria-label="More">+</button>
+      <button type="button" class="ctl" data-act="calc">${h.calc ? "Hide calculator" : "Calculate together"}</button></div></div>`;
+    if (h.calc) {
+      body += `<div class="field"><span class="lbl">Hands (tap to add their faan)</span><div class="seg chips">${hkPatterns()
+        .map(([n, f], i) => `<button type="button" data-toggle="pattern" data-val="${i}" aria-pressed="${h.patterns.has(i)}">${esc(n)} · ${f}</button>`)
+        .join("")}</div></div>
+        <div class="field"><span class="lbl">Other faan (flowers, dragon, seat and round wind pungs)</span>
+          <div class="stepper"><button type="button" data-step="other" data-val="-1" aria-label="Fewer">−</button><output>${h.other}</output><button type="button" data-step="other" data-val="1" aria-label="More">+</button></div></div>`;
+    }
   }
 
   if (kind === "ri-win") {
@@ -261,9 +284,7 @@ function renderHand() {
     body += `<div class="field"><span class="lbl">Declared riichi this hand (pays 1,000)</span>${toggleBtns(g, "riichi", h.riichi)}</div>`;
   }
 
-  body += preview(g, r.deltas, r.note ? `<div class="head"><span>${esc(r.note)}</span><span></span></div>` : "");
-  if (r.error) body += `<p class="error">${esc(r.error)}</p>`;
-  body += `<div class="actions"><button type="button" data-act="cancel">Cancel</button><button type="button" data-act="save" class="primary"${r.error ? " disabled" : ""}>Save hand</button></div>`;
+  body += `<div id="hand-result">${resultHtml(g, r)}</div>`;
 
   form.innerHTML = body;
   dlg.scrollTop = scroll;
@@ -283,10 +304,11 @@ form.addEventListener("click", (e) => {
     } else if (f === "type") {
       // Ron/Discard are stored as "discard" for Hong Kong and "ron" for riichi.
       h.type = v === "tsumo" ? "tsumo" : kind === "ri-win" ? "ron" : "discard";
-      if (kind === "hk-win") {
+      if (kind === "hk-win" && h.calc) {
         const t = hkTsumoPatternIndex();
         if (v === "tsumo") h.patterns.add(t);
         else h.patterns.delete(t);
+        recalc();
       }
     }
   } else if (b.dataset.toggle) {
@@ -294,8 +316,19 @@ form.addEventListener("click", (e) => {
     const k = +v;
     if (set.has(k)) set.delete(k);
     else set.add(k);
+    if (b.dataset.toggle === "pattern") recalc();
   } else if (b.dataset.step) {
-    h.other = Math.max(0, Math.min(40, h.other + +v));
+    if (b.dataset.step === "faan") h.faan = Math.max(0, Math.min(99, h.faan + +v));
+    else {
+      h.other = Math.max(0, Math.min(40, h.other + +v));
+      recalc();
+    }
+  } else if (b.dataset.act === "calc") {
+    h.calc = !h.calc;
+    if (h.calc) {
+      if (h.type === "tsumo") h.patterns.add(hkTsumoPatternIndex());
+      recalc();
+    }
   } else if (b.dataset.act === "cancel") {
     dlg.close();
     return;
@@ -310,6 +343,12 @@ form.addEventListener("change", (e) => {
   if (!f) return;
   h[f] = +e.target.value;
   renderHand();
+});
+// Typing a faan total only redraws the result, so the keyboard stays open.
+form.addEventListener("input", (e) => {
+  if (e.target.id !== "faan") return;
+  h.faan = Math.max(0, Math.min(99, Math.floor(Number(e.target.value) || 0)));
+  $("#hand-result").innerHTML = resultHtml(game(), compute());
 });
 form.addEventListener("submit", (e) => e.preventDefault());
 
@@ -346,6 +385,7 @@ $("#draw").addEventListener("click", () => openHand("ri-draw"));
 
 const menu = $("#menu-dialog");
 
+let advOpen = false;
 function renderSettings() {
   const g = game();
   let html = "";
@@ -356,7 +396,11 @@ function renderSettings() {
       <div class="field"><label for="s-limit">Limit (most faan counted)</label><select id="s-limit" data-s="limit">${opts([3, 5, 7, 8, 10, 13].map((n) => [n, `${n} faan`]), s.limit)}</select></div>
       <div class="field"><label for="s-min">Minimum faan to win</label><select id="s-min" data-s="minFaan">${opts([0, 1, 2, 3, 4].map((n) => [n, `${n} faan`]), s.minFaan)}</select></div>
       <div class="field"><label for="s-split">Paying for a discard win</label><select id="s-split" data-s="split">${opts([["full", "Discarder pays everything (全銃)"], ["half", "Discarder pays full, others pay half (半銃)"]], s.split)}</select></div>
-      <div class="field"><label for="s-unit">Points per unit (stake)</label><input id="s-unit" data-s="unit" type="number" min="0.01" step="any" value="${s.unit}"></div>
+      <details class="adv"${advOpen ? " open" : ""}><summary>Advanced</summary>
+        <div class="field"><label><input type="checkbox" data-s="allPairs"${s.allPairs ? " checked" : ""}> Include the all pairs hand (七對子, seven pairs)</label></div>
+        ${s.allPairs ? `<div class="field"><label for="s-pairs">Faan for all pairs</label><select id="s-pairs" data-s="allPairsFaan">${opts([2, 3, 4, 5, 6, 8].map((n) => [n, `${n} faan`]), s.allPairsFaan)}</select></div>` : ""}
+        <div class="field"><label for="s-unit">Points per unit (stake)</label><input id="s-unit" data-s="unit" type="number" min="0.01" step="any" value="${s.unit}"></div>
+      </details>
       <p class="note">Self-draw: every other player pays half of the table value. Changing these affects hands you add from now on.</p>`;
   } else {
     html = `<div class="field"><label for="s-start">Starting points (used by New game)</label><input id="s-start" data-s="start" type="number" min="0" step="1000" value="${g.start}"></div>
@@ -369,15 +413,20 @@ $("#settings").addEventListener("change", (e) => {
   if (!k) return;
   const g = game();
   if (state.mode === "hk") {
-    const v = k === "table" || k === "split" ? e.target.value : Math.max(0.01, Number(e.target.value) || 1);
-    g.settings[k] = v;
-    if (k === "limit" || k === "minFaan") g.settings[k] = +v;
+    if (k === "allPairs") g.settings[k] = e.target.checked;
+    else if (k === "table" || k === "split") g.settings[k] = e.target.value;
+    else if (k === "unit") g.settings[k] = Math.max(0.01, Number(e.target.value) || 1);
+    else g.settings[k] = +e.target.value;
+    renderSettings();
   } else {
     g.start = Math.max(0, Math.round(Number(e.target.value) || 0));
   }
   save();
   render();
 });
+$("#settings").addEventListener("toggle", (e) => {
+  if (e.target.matches("details.adv")) advOpen = e.target.open;
+}, true);
 $("#menu").addEventListener("click", () => {
   renderSettings();
   menu.showModal();

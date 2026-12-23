@@ -16,7 +16,7 @@ export const HK_TABLES = {
   },
 };
 
-export const HK_DEFAULTS = { table: "standard", limit: 10, minFaan: 3, split: "full", unit: 1 };
+export const HK_DEFAULTS = { table: "standard", limit: 10, minFaan: 3, split: "full", unit: 1, allPairs: false, allPairsFaan: 4 };
 
 // Returns { value, faan } where value is what a discarder pays for a winning hand.
 export function hkValue(faan, s) {

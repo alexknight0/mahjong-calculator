@@ -25,17 +25,29 @@ with sync_playwright() as p:
     # Hong Kong: player 1 wins by discard from player 3 with 3 faan -> 8
     pg.click("#add")
     pg.click("[data-set=discarder][data-val='2']")
-    pg.click("[data-toggle=pattern][data-val='6']")  # all pungs 3
+    assert pg.input_value("#faan") == "3"
+    pg.fill("#faan", "3")
     pg.screenshot(path=str(out / "mj-hk-dialog.png"))
     pg.click("[data-act=save]")
     assert scores(pg) == ["8", "0", "-8", "0"], scores(pg)
 
-    # below the minimum
+    # below the minimum, typed by hand
     pg.click("#add")
+    pg.fill("#faan", "2")
     assert pg.locator("[data-act=save]").is_disabled()
-    # self-draw adds 1 faan automatically; still below minimum
+    pg.fill("#faan", "5")
+    assert not pg.locator("[data-act=save]").is_disabled()
+    assert pg.locator("#hand-result").inner_text().count("24") >= 1  # 5 faan = 24 points
+    # Calculate together: chips fill the total; self-draw adds a faan
+    assert pg.locator("[data-toggle=pattern]").count() == 0
+    pg.click("[data-act=calc]")
+    pg.click("[data-toggle=pattern][data-val='6']")  # all pungs 3
+    assert pg.input_value("#faan") == "3"
     pg.click("[data-set=type][data-val=tsumo]")
-    assert "1 faan" in pg.locator(".big").inner_text()
+    assert pg.input_value("#faan") == "4"
+    pg.click("[data-step=other][data-val='1']")
+    assert pg.input_value("#faan") == "5"
+    assert pg.locator("[data-toggle=pattern]").count() == 20
     pg.click("[data-act=cancel]")
 
     # Undo
@@ -79,14 +91,14 @@ with sync_playwright() as p:
     img = out / "mj-test-photo.jpg"
     Image.new("RGB", (3000, 2000), (200, 40, 40)).save(img)
     pg.click("[data-mode=hk]")
-    pg.click("#add"); pg.click("[data-set=discarder][data-val='2']"); pg.click("[data-toggle=pattern][data-val='6']"); pg.click("[data-act=save]")
+    pg.click("#add"); pg.click("[data-set=discarder][data-val='2']"); pg.click("[data-act=save]")
     with pg.expect_file_chooser() as fc:
         pg.click("#add-photo")
     fc.value.set_files(str(img))
     pg.wait_for_selector("#photos .ph")
     pg.click("#menu"); pg.click("#new-game")  # confirm() is auto-accepted
     assert scores(pg) == ["0", "0", "0", "0"]
-    pg.click("#add"); pg.click("[data-toggle=pattern][data-val='6']"); pg.click("[data-set=winner][data-val='1']"); pg.click("[data-set=discarder][data-val='2']"); pg.click("[data-act=save]")
+    pg.click("#add"); pg.click("[data-set=winner][data-val='1']"); pg.click("[data-set=discarder][data-val='2']"); pg.click("[data-act=save]")
     assert scores(pg) == ["0", "8", "-8", "0"], scores(pg)
     pg.click("#open-sessions")
     rows = pg.locator(".tally tbody tr").all_inner_texts()
@@ -117,7 +129,18 @@ with sync_playwright() as p:
     pg.click("#menu")
     pg.select_option("#s-limit", "5")
     pg.screenshot(path=str(out / "mj-menu.png"))
+    assert not pg.locator("#s-unit").is_visible()  # under Advanced
+    pg.click("summary")
+    assert pg.locator("#s-unit").is_visible()
+    pg.check("[data-s=allPairs]")
+    pg.select_option("#s-pairs", "5")
     pg.click("#menu-close")
+    pg.click("#add"); pg.click("[data-act=calc]")
+    assert pg.locator("[data-toggle=pattern]").count() == 21
+    assert "All pairs" in pg.locator("[data-toggle=pattern]").last.inner_text()
+    pg.click("[data-toggle=pattern] >> nth=-1")
+    assert pg.input_value("#faan") == "5"
+    pg.click("[data-act=cancel]")
     assert "limit <b>5</b>" in pg.inner_html("#info")
     assert pg.evaluate("document.documentElement.scrollHeight <= innerHeight")
     assert not errors, errors
