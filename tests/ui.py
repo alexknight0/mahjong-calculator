@@ -19,6 +19,7 @@ with sync_playwright() as p:
     pg.on("console", lambda m: errors.append(m.text) if m.type == "error" and "ERR_FAILED" not in m.text else None)
     pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.route("**/cdn.jsdelivr.net/**", lambda r: r.abort())
+    pg.on("dialog", lambda d: d.accept())
     pg.goto(url)
 
     # Hong Kong: player 1 wins by discard from player 3 with 3 faan -> 8
@@ -72,6 +73,40 @@ with sync_playwright() as p:
     pg.click("#add"); pg.click("[data-act=save]"); pg.reload()
     assert pg.locator("[data-mode=ri]").get_attribute("aria-selected") == "true"
     assert scores(pg)[0] != "25,000"
+
+    # sessions, running totals and photos (Hong Kong)
+    from PIL import Image
+    img = out / "mj-test-photo.jpg"
+    Image.new("RGB", (3000, 2000), (200, 40, 40)).save(img)
+    pg.click("[data-mode=hk]")
+    pg.click("#add"); pg.click("[data-set=discarder][data-val='2']"); pg.click("[data-toggle=pattern][data-val='6']"); pg.click("[data-act=save]")
+    with pg.expect_file_chooser() as fc:
+        pg.click("#add-photo")
+    fc.value.set_files(str(img))
+    pg.wait_for_selector("#photos .ph")
+    pg.click("#menu"); pg.click("#new-game")  # confirm() is auto-accepted
+    assert scores(pg) == ["0", "0", "0", "0"]
+    pg.click("#add"); pg.click("[data-toggle=pattern][data-val='6']"); pg.click("[data-set=winner][data-val='1']"); pg.click("[data-set=discarder][data-val='2']"); pg.click("[data-act=save]")
+    assert scores(pg) == ["0", "8", "-8", "0"], scores(pg)
+    pg.click("#open-sessions")
+    rows = pg.locator(".tally tbody tr").all_inner_texts()
+    assert rows == ["Player 1\t2\t+8", "Player 2\t2\t+8", "Player 4\t2\t0", "Player 3\t2\t−16"], rows
+    pg.screenshot(path=str(out / "mj-sessions.png"))
+    pg.click(".sessions button >> nth=1")  # the earlier session
+    assert pg.locator("#session-photos .ph").count() == 1
+    with pg.expect_file_chooser() as fc:
+        pg.click("#session-add-photo")
+    fc.value.set_files(str(img))
+    pg.wait_for_function("document.querySelectorAll('#session-photos .ph').length === 2")
+    pg.click("#session-photos .ph")
+    pg.screenshot(path=str(out / "mj-photo.png"))
+    assert pg.evaluate("document.querySelector('#photo-img').naturalWidth") == 1600
+    pg.click("#photo-close")
+    pg.click("#session-continue")
+    assert scores(pg) == ["8", "0", "-8", "0"], scores(pg)
+    pg.reload()
+    assert pg.locator("#photos .ph").count() == 2
+    pg.wait_for_function("getComputedStyle(document.querySelector('#photos .ph')).backgroundImage.startsWith('url(\"blob')")
 
     # null/undefined never shown
     txt = pg.inner_text("body")

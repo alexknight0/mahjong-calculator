@@ -26,8 +26,13 @@
   <main>
     <div id="info"></div>
     <div id="seats"></div>
+    <button id="open-sessions" type="button" class="ctl wide">Totals &amp; past sessions</button>
     <h2 id="history-title">Hands</h2>
     <ol id="history"></ol>
+    <h2>Photos</h2>
+    <div id="photos" class="photos"></div>
+    <button id="add-photo" type="button" class="ctl">Add photos</button>
+    <input id="photo-input" type="file" accept="image/*" multiple hidden>
   </main>
 
   <nav id="controls">
@@ -44,11 +49,18 @@
     <form method="dialog" id="hand-form"></form>
   </dialog>
 
+  <dialog id="sessions-dialog"><div id="sessions-body"></div></dialog>
+  <dialog id="session-dialog"><div id="session-body"></div></dialog>
+  <dialog id="photo-dialog" class="photo">
+    <img id="photo-img" alt="">
+    <div class="actions"><button type="button" id="photo-delete" class="danger">Delete</button><button type="button" id="photo-close" class="primary">Close</button></div>
+  </dialog>
+
   <dialog id="menu-dialog">
     <h2>Game</h2>
     <div id="settings"></div>
     <div class="actions">
-      <button type="button" id="new-game" class="danger">New game</button>
+      <button type="button" id="new-game" class="danger">New session</button>
       <button type="button" id="menu-close" class="primary">Done</button>
     </div>
   </dialog>

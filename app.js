@@ -16,19 +16,32 @@ const $ = (sel) => document.querySelector(sel);
 function defaultNames() {
   return ["Player 1", "Player 2", "Player 3", "Player 4"];
 }
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+// A session is one sitting of play. id/started/photos let it be kept, listed and tallied later.
 function newHK(names, settings) {
-  return { names: names || defaultNames(), scores: [0, 0, 0, 0], history: [], settings: { ...HK_DEFAULTS, ...settings } };
+  return { id: uid(), started: new Date().toISOString(), photos: [], names: names || defaultNames(), scores: [0, 0, 0, 0], history: [], settings: { ...HK_DEFAULTS, ...settings } };
 }
 function newRI(names, start = 25000) {
-  return { names: names || defaultNames(), start, scores: [start, start, start, start], idx: 0, honba: 0, sticks: 0, history: [] };
+  return { id: uid(), started: new Date().toISOString(), photos: [], names: names || defaultNames(), start, scores: [start, start, start, start], idx: 0, honba: 0, sticks: 0, history: [] };
 }
 
-let state = load() || { mode: "hk", hk: newHK(), ri: newRI() };
+let state = load() || { mode: "hk", hk: newHK(), ri: newRI(), past: { hk: [], ri: [] } };
 
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && s.hk && s.ri) return s;
+    if (s && s.hk && s.ri) {
+      // Saves from before sessions existed lack these fields.
+      s.past = s.past || { hk: [], ri: [] };
+      for (const m of ["hk", "ri"]) {
+        for (const g of [s[m], ...s.past[m]]) {
+          g.id = g.id || uid();
+          g.started = g.started || new Date().toISOString();
+          g.photos = g.photos || [];
+        }
+      }
+      return s;
+    }
   } catch {
     // Corrupt or missing save: start fresh.
   }
@@ -100,6 +113,7 @@ function render() {
     })
     .join("");
 
+  renderPhotos($("#photos"), g);
   $("#history-title").textContent = `Hands (${g.history.length})`;
   $("#history").innerHTML = g.history.length
     ? [...g.history].reverse().map((h) => `<li><span class="what">${esc(h.text)}</span><span class="moves">${h.deltas
@@ -304,6 +318,7 @@ function saveHand() {
   const r = compute();
   if (r.error) return;
   const before = snap(g);
+  if (!g.history.length) g.started = new Date().toISOString();
   r.deltas.forEach((d, i) => (g.scores[i] += d));
 
   if (kind === "ri-win") {
@@ -370,11 +385,236 @@ $("#menu").addEventListener("click", () => {
 $("#menu-close").addEventListener("click", () => menu.close());
 $("#new-game").addEventListener("click", () => {
   const g = game();
-  if (!confirm("Start a new game? Scores and hands are cleared (names are kept).")) return;
+  const used = g.history.length || g.photos.length;
+  if (used && !confirm("Finish this session and start a new one? This one is kept under “Totals & past sessions”.")) return;
+  archiveCurrent();
   state[state.mode] = state.mode === "hk" ? newHK(g.names, g.settings) : newRI(g.names, g.start);
   save();
   menu.close();
   render();
+});
+
+// ---------------------------------------------------------------- sessions and running totals
+
+// Moves the current session into the kept list (empty ones are dropped).
+function archiveCurrent() {
+  const g = game();
+  if (g.history.length || g.photos.length) state.past[state.mode].push(g);
+}
+const findSession = (id) => [game(), ...state.past[state.mode]].find((x) => x.id === id);
+const isCurrent = (g) => g.id === game().id;
+const dateLabel = (iso) => new Date(iso).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+// Riichi totals are points won or lost against the starting score.
+const netScore = (g, i) => g.scores[i] - (state.mode === "ri" ? g.start : 0);
+
+function tallyRows() {
+  const rows = new Map();
+  for (const g of [...state.past[state.mode], game()]) {
+    if (!g.history.length) continue;
+    g.names.forEach((n, i) => {
+      const name = n.trim() || `Player ${i + 1}`;
+      const key = name.toLowerCase();
+      const r = rows.get(key) || { name, sessions: 0, total: 0 };
+      r.sessions++;
+      r.total += netScore(g, i);
+      rows.set(key, r);
+    });
+  }
+  return [...rows.values()].sort((a, b) => b.total - a.total);
+}
+
+const sessions = $("#sessions-dialog");
+
+function renderSessions() {
+  const rows = tallyRows();
+  const past = [...state.past[state.mode]].sort((a, b) => b.started.localeCompare(a.started));
+  const all = [game(), ...past].filter((g, i) => i > 0 || g.history.length || g.photos.length);
+  const title = state.mode === "hk" ? "Hong Kong" : "Riichi";
+  $("#sessions-body").innerHTML = `<h2>${title} totals</h2>
+    ${rows.length ? `<table class="tally"><thead><tr><th>Player</th><th>Sessions</th><th>${state.mode === "ri" ? "Net points" : "Total"}</th></tr></thead><tbody>${rows
+      .map((r) => `<tr><td>${esc(r.name)}</td><td>${r.sessions}</td><td class="${r.total > 0 ? "pos" : r.total < 0 ? "neg" : ""}">${r.total === 0 ? "0" : signed(r.total)}</td></tr>`)
+      .join("")}</tbody></table>
+      <p class="note">Adds up every session with at least one hand, including the current one. Players are matched by name.</p>`
+      : `<p class="note">No hands recorded yet.</p>`}
+    <h2>Sessions</h2>
+    <ol class="sessions">${all.length ? all
+      .map((g) => `<li><button type="button" data-open="${g.id}"><b>${dateLabel(g.started)}${isCurrent(g) ? " · current" : ""}</b>
+        <span>${g.history.length} hand${g.history.length === 1 ? "" : "s"}${g.photos.length ? ` · ${g.photos.length} photo${g.photos.length === 1 ? "" : "s"}` : ""}</span>
+        <span class="moves">${g.names.map((n, i) => `${esc(n.trim() || `Player ${i + 1}`)} ${netScore(g, i) === 0 ? "0" : signed(netScore(g, i))}`).join(" · ")}</span></button></li>`)
+      .join("") : `<li class="note">No sessions yet.</li>`}</ol>
+    <div class="actions"><button type="button" id="sessions-close" class="primary">Done</button></div>`;
+}
+$("#open-sessions").addEventListener("click", () => {
+  renderSessions();
+  sessions.showModal();
+});
+$("#sessions-body").addEventListener("click", (e) => {
+  if (e.target.closest("#sessions-close")) return sessions.close();
+  const id = e.target.closest("[data-open]")?.dataset.open;
+  if (id) openSession(id);
+});
+
+const sdlg = $("#session-dialog");
+let openId = null;
+
+function openSession(id) {
+  openId = id;
+  renderSession();
+  if (!sdlg.open) sdlg.showModal();
+}
+function renderSession() {
+  const g = findSession(openId);
+  if (!g) return sdlg.close();
+  const cur = isCurrent(g);
+  $("#session-body").innerHTML = `<h2>${dateLabel(g.started)}${cur ? " · current" : ""}</h2>
+    <div class="preview">${g.names.map((n, i) => `<div><span>${esc(n.trim() || `Player ${i + 1}`)}</span><span class="${netScore(g, i) > 0 ? "pos" : netScore(g, i) < 0 ? "neg" : ""}">${fmtScore(g.scores[i])}</span></div>`).join("")}</div>
+    <h2>Photos</h2><div id="session-photos" class="photos"></div>
+    <button type="button" class="ctl" id="session-add-photo">Add photos</button>
+    <h2>Hands (${g.history.length})</h2>
+    <ol class="hands">${g.history.length ? [...g.history].reverse().map((x) => `<li>${esc(x.text)}</li>`).join("") : `<li class="note">No hands.</li>`}</ol>
+    <div class="actions">
+      ${cur ? "" : `<button type="button" class="danger" id="session-delete">Delete</button><button type="button" id="session-continue">Continue this session</button>`}
+      <button type="button" id="session-close" class="primary">Close</button>
+    </div>`;
+  renderPhotos($("#session-photos"), g);
+}
+$("#session-body").addEventListener("click", (e) => {
+  const g = findSession(openId);
+  const id = e.target.closest("button")?.id;
+  if (id === "session-close") sdlg.close();
+  else if (id === "session-add-photo") pickPhotos(g);
+  else if (id === "session-delete") {
+    if (!confirm("Delete this session and its photos for good?")) return;
+    g.photos.forEach(deletePhoto);
+    state.past[state.mode] = state.past[state.mode].filter((x) => x.id !== g.id);
+    save();
+    sdlg.close();
+    renderSessions();
+  } else if (id === "session-continue") {
+    archiveCurrent();
+    state.past[state.mode] = state.past[state.mode].filter((x) => x.id !== g.id);
+    state[state.mode] = g;
+    save();
+    sdlg.close();
+    sessions.close();
+    render();
+    toast("Continuing that session");
+  }
+});
+sdlg.addEventListener("close", () => {
+  if (sessions.open) renderSessions();
+  render();
+});
+
+// ---------------------------------------------------------------- photos
+// Photos are kept in this browser's IndexedDB (localStorage is too small), shrunk to at most
+// 1600 px first. They are not synced to other devices.
+
+const dbReady = new Promise((resolve, reject) => {
+  const req = indexedDB.open("mahjong-calculator", 1);
+  req.onupgradeneeded = () => req.result.createObjectStore("photos");
+  req.onsuccess = () => resolve(req.result);
+  req.onerror = () => reject(req.error);
+});
+async function idb(mode, fn) {
+  const db = await dbReady;
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("photos", mode);
+    const req = fn(tx.objectStore("photos"));
+    tx.oncomplete = () => resolve(req?.result);
+    tx.onerror = () => reject(tx.error);
+  });
+}
+const urls = new Map();
+async function photoUrl(id) {
+  if (urls.has(id)) return urls.get(id);
+  const blob = await idb("readonly", (st) => st.get(id));
+  if (!blob) return "";
+  const u = URL.createObjectURL(blob);
+  urls.set(id, u);
+  return u;
+}
+function deletePhoto(id) {
+  idb("readwrite", (st) => st.delete(id)).catch(() => {});
+  if (urls.has(id)) URL.revokeObjectURL(urls.get(id));
+  urls.delete(id);
+}
+async function shrink(file) {
+  const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * k);
+  c.height = Math.round(bmp.height * k);
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error("encode"))), "image/jpeg", 0.85));
+}
+
+let photoTarget = null;
+function pickPhotos(g) {
+  photoTarget = g;
+  $("#photo-input").click();
+}
+$("#add-photo").addEventListener("click", () => pickPhotos(game()));
+$("#photo-input").addEventListener("change", async (e) => {
+  const files = [...e.target.files];
+  e.target.value = "";
+  const g = photoTarget;
+  let added = 0;
+  for (const f of files) {
+    try {
+      const id = uid();
+      const blob = await shrink(f);
+      await idb("readwrite", (st) => st.put(blob, id));
+      g.photos.push(id);
+      added++;
+    } catch (err) {
+      console.warn("photo:", err);
+      toast(`Couldn't add ${f.name || "that file"}`);
+    }
+  }
+  if (!added) return;
+  save();
+  render();
+  if (sdlg.open) renderSession();
+  if (sessions.open) renderSessions();
+  toast(`Added ${added} photo${added === 1 ? "" : "s"}`);
+});
+
+function renderPhotos(box, g) {
+  box.innerHTML = g.photos.length ? g.photos.map((id) => `<button type="button" class="ph" data-photo="${id}" aria-label="Open photo"></button>`).join("") : `<p class="note">No photos yet.</p>`;
+  for (const b of box.querySelectorAll("[data-photo]")) {
+    photoUrl(b.dataset.photo).then((u) => {
+      if (u) b.style.backgroundImage = `url(${u})`;
+    });
+  }
+}
+document.addEventListener("click", (e) => {
+  const id = e.target.closest("[data-photo]")?.dataset.photo;
+  if (!id) return;
+  const g = [game(), ...state.past[state.mode]].find((x) => x.photos.includes(id));
+  if (!g) return;
+  openPhoto(g, id);
+});
+
+const pdlg = $("#photo-dialog");
+async function openPhoto(g, id) {
+  $("#photo-img").src = await photoUrl(id);
+  pdlg.dataset.sid = g.id;
+  pdlg.dataset.pid = id;
+  pdlg.showModal();
+}
+$("#photo-close").addEventListener("click", () => pdlg.close());
+$("#photo-delete").addEventListener("click", () => {
+  if (!confirm("Delete this photo?")) return;
+  const g = findSession(pdlg.dataset.sid);
+  const id = pdlg.dataset.pid;
+  if (g) g.photos = g.photos.filter((x) => x !== id);
+  deletePhoto(id);
+  save();
+  pdlg.close();
+  render();
+  if (sdlg.open) renderSession();
+  if (sessions.open) renderSessions();
 });
 
 // ---------------------------------------------------------------- version check
