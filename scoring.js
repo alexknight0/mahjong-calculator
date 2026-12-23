@@ -25,7 +25,7 @@ export function hkValue(faan, s) {
 }
 
 // Seat-indexed change in points for one hand.
-//   type "discard": discarder pays the full value. split "half" (半銃): the other two pay half.
+//   type "discard": discarder pays the full value. split "half": the other two pay half.
 //   type "tsumo": every other player pays half the value.
 export function hkDeltas({ winner, type, discarder, faan }, s) {
   const { value } = hkValue(faan, s);
@@ -44,26 +44,26 @@ export function hkDeltas({ winner, type, discarder, faan }, s) {
 
 // Common hands, with their faan. Dragon, wind and flower faan go in the "other" stepper.
 export const HK_PATTERNS = [
-  ["Self-draw 自摸", 1],
-  ["Concealed 門前清", 1],
-  ["All chows 平糊", 1],
-  ["Last tile 海底撈月", 1],
-  ["After a kong 槓上開花", 1],
-  ["No flowers 無花", 1],
-  ["All pungs 對對糊", 3],
-  ["Mixed one suit 混一色", 3],
-  ["Small three dragons 小三元", 5],
-  ["Full flush 清一色", 7],
-  ["Mixed terminals 混么九", 7],
-  ["Big three dragons 大三元", 8],
-  ["All concealed pungs 坎坎糊", 8],
-  ["Small four winds 小四喜", 10],
-  ["All honours 字一色", 10],
-  ["Big four winds 大四喜", 13],
-  ["All terminals 清么九", 13],
-  ["Thirteen orphans 十三么", 13],
-  ["Four kongs 十八羅漢", 13],
-  ["Nine gates 九子連環", 13],
+  ["Self-draw", 1],
+  ["Concealed", 1],
+  ["All chows", 1],
+  ["Last tile", 1],
+  ["After a kong", 1],
+  ["No flowers", 1],
+  ["All pungs", 3],
+  ["Mixed one suit", 3],
+  ["Small three dragons", 5],
+  ["Full flush", 7],
+  ["Mixed terminals", 7],
+  ["Big three dragons", 8],
+  ["All concealed pungs", 8],
+  ["Small four winds", 10],
+  ["All honours", 10],
+  ["Big four winds", 13],
+  ["All terminals", 13],
+  ["Thirteen orphans", 13],
+  ["Four kongs", 13],
+  ["Nine gates", 13],
 ];
 
 // ---------------------------------------------------------------- Riichi

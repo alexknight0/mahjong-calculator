@@ -8,7 +8,7 @@ import {
 
 // Keys are prefixed because every Alex site shares one origin (alexknight0.github.io).
 const KEY = "mahjong-calculator.state.v1";
-const WIND_ZH = ["東", "南", "西", "北"];
+const WIND_SHORT = ["E", "S", "W", "N"];
 const WIND_EN = ["East", "South", "West", "North"];
 
 const $ = (sel) => document.querySelector(sel);
@@ -104,12 +104,12 @@ function render() {
   $("#seats").innerHTML = g.names
     .map((n, i) => {
       const dealer = state.mode === "ri" && i === dealerSeat(g);
-      const wind = state.mode === "ri" ? WIND_ZH[(i - dealerSeat(g) + 4) % 4] : "";
+      const wind = state.mode === "ri" ? WIND_SHORT[(i - dealerSeat(g) + 4) % 4] : "";
       return `<div class="seat${dealer ? " dealer" : ""}">
         ${wind ? `<span class="wind" title="${WIND_EN[(i - dealerSeat(g) + 4) % 4]}">${wind}</span>` : ""}
         <input type="text" data-seat="${i}" value="${esc(n)}" aria-label="Player ${i + 1} name" maxlength="20" enterkeyhint="done">
         <div class="score${g.scores[i] < 0 ? " neg" : ""}">${fmtScore(g.scores[i])}</div>
-        ${dealer ? `<div class="tag">Dealer 莊</div>` : ""}
+        ${dealer ? `<div class="tag">Dealer</div>` : ""}
       </div>`;
     })
     .join("");
@@ -177,7 +177,7 @@ const hkFaan = () => h.faan;
 // The hand chips, plus the optional all-pairs hand when it's switched on in Advanced settings.
 function hkPatterns() {
   const s = game().settings;
-  return s.allPairs ? [...HK_PATTERNS, ["All pairs 七對子", s.allPairsFaan]] : HK_PATTERNS;
+  return s.allPairs ? [...HK_PATTERNS, ["All pairs", s.allPairsFaan]] : HK_PATTERNS;
 }
 const calcFaan = () => [...h.patterns].reduce((a, i) => a + hkPatterns()[i][1], 0) + h.other;
 function recalc() {
@@ -395,9 +395,9 @@ function renderSettings() {
     html = `<div class="field"><label for="s-table">Points table</label><select id="s-table" data-s="table">${opts(Object.entries(HK_TABLES).map(([k, t]) => [k, t.name]), s.table)}</select></div>
       <div class="field"><label for="s-limit">Limit (most faan counted)</label><select id="s-limit" data-s="limit">${opts([3, 5, 7, 8, 10, 13].map((n) => [n, `${n} faan`]), s.limit)}</select></div>
       <div class="field"><label for="s-min">Minimum faan to win</label><select id="s-min" data-s="minFaan">${opts([0, 1, 2, 3, 4].map((n) => [n, `${n} faan`]), s.minFaan)}</select></div>
-      <div class="field"><label for="s-split">Paying for a discard win</label><select id="s-split" data-s="split">${opts([["full", "Discarder pays everything (全銃)"], ["half", "Discarder pays full, others pay half (半銃)"]], s.split)}</select></div>
+      <div class="field"><label for="s-split">Paying for a discard win</label><select id="s-split" data-s="split">${opts([["full", "Discarder pays everything"], ["half", "Discarder pays full, others pay half"]], s.split)}</select></div>
       <details class="adv"${advOpen ? " open" : ""}><summary>Advanced</summary>
-        <div class="field"><label><input type="checkbox" data-s="allPairs"${s.allPairs ? " checked" : ""}> Include the all pairs hand (七對子, seven pairs)</label></div>
+        <div class="field"><label><input type="checkbox" data-s="allPairs"${s.allPairs ? " checked" : ""}> Include the all pairs hand (seven pairs)</label></div>
         ${s.allPairs ? `<div class="field"><label for="s-pairs">Faan for all pairs</label><select id="s-pairs" data-s="allPairsFaan">${opts([2, 3, 4, 5, 6, 8].map((n) => [n, `${n} faan`]), s.allPairsFaan)}</select></div>` : ""}
         <div class="field"><label for="s-unit">Points per unit (stake)</label><input id="s-unit" data-s="unit" type="number" min="0.01" step="any" value="${s.unit}"></div>
       </details>

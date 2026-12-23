@@ -1,7 +1,7 @@
 {
   "id": "/mahjong-calculator/",
-  "name": "麻將計數機 Mahjong Calculator",
-  "short_name": "麻將計數機",
+  "name": "Mahjong Calculator",
+  "short_name": "Mahjong",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

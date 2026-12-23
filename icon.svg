@@ -1,15 +1,34 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#fcd77a"/>
-  <rect x="150" y="104" width="214" height="292" rx="26" fill="#2f7a3a" stroke="#143d1c" stroke-width="8"/>
-  <rect x="170" y="86" width="214" height="292" rx="26" fill="#fff" stroke="#111" stroke-width="8"/>
-  <g transform="translate(0 24)" stroke="#fff" stroke-width="12" stroke-linecap="round">
-    <circle cx="232" cy="164" r="30" fill="#1d4ed8" stroke="#111" stroke-width="6"/>
-    <circle cx="322" cy="164" r="30" fill="#dc2626" stroke="#111" stroke-width="6"/>
-    <circle cx="232" cy="256" r="30" fill="#16a34a" stroke="#111" stroke-width="6"/>
-    <circle cx="322" cy="256" r="30" fill="#1d4ed8" stroke="#111" stroke-width="6"/>
-    <path d="M232 148v32M216 164h32"/>
-    <path d="M308 164h28"/>
-    <path d="M219 243l26 26M245 243l-26 26"/>
-    <path d="M309 248h26M309 264h26"/>
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="38%" r="75%">
+      <stop offset="0" stop-color="#1f7a43"/>
+      <stop offset="1" stop-color="#0d3b20"/>
+    </radialGradient>
+    <linearGradient id="face" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fffdf5"/>
+      <stop offset="1" stop-color="#efe6cc"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <!-- back tile, tilted the other way -->
+  <g transform="rotate(11 256 262)">
+    <rect x="152" y="112" width="208" height="284" rx="28" fill="#c9a23f"/>
+    <rect x="152" y="100" width="208" height="284" rx="28" fill="#2aa198"/>
+    <rect x="170" y="118" width="172" height="248" rx="16" fill="none" stroke="#ffffff55" stroke-width="5"/>
+  </g>
+  <!-- front tile with a single big dot -->
+  <g transform="rotate(-8 256 262)">
+    <rect x="152" y="124" width="208" height="284" rx="28" fill="#b9ad8c"/>
+    <rect x="152" y="108" width="208" height="284" rx="28" fill="url(#face)" stroke="#2b2b2b" stroke-width="5"/>
+    <g transform="translate(256 250)">
+      <circle r="78" fill="#c62828"/>
+      <circle r="62" fill="#fffdf5"/>
+      <circle r="50" fill="#1b7f3a"/>
+      <circle r="30" fill="#fffdf5"/>
+      <circle r="20" fill="#c62828"/>
+      <g stroke="#fffdf5" stroke-width="6" stroke-linecap="round">
+        <path d="M0 -50v-12M0 50v12M-50 0h-12M50 0h12"/>
+      </g>
+    </g>
   </g>
 </svg>

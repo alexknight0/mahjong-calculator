@@ -1,4 +1,4 @@
-# 麻將計數機 Mahjong Calculator
+# Mahjong Calculator
 
 Score keeper for Hong Kong and riichi mahjong. Static PWA on GitHub Pages: https://alexknight0.github.io/mahjong-calculator/
 
