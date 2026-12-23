@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#14532d">
+  <title>Mahjong Calculator</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header>
+    <a class="home-link" href="../home/" aria-label="Home page (all sites)" title="Home page (all sites)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h5v-5.5h3V20h5V9.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+    <h1>麻將計數機</h1>
+    <button id="version" type="button" class="version" data-state="checking" aria-label="Checking for updates…"><i></i><span></span></button>
+  </header>
+
+  <div id="tabs" role="tablist">
+    <button type="button" role="tab" data-mode="hk">香港 Hong Kong</button>
+    <button type="button" role="tab" data-mode="ri">立直 Riichi</button>
+  </div>
+
+  <main>
+    <div id="info"></div>
+    <div id="seats"></div>
+    <h2 id="history-title">Hands</h2>
+    <ol id="history"></ol>
+  </main>
+
+  <nav id="controls">
+    <button id="menu" type="button" class="ctl">Game…</button>
+    <span class="grow"></span>
+    <button id="undo" type="button" class="ctl">Undo</button>
+    <button id="draw" type="button" class="ctl">Draw</button>
+    <button id="add" type="button" class="ctl primary">Add hand</button>
+  </nav>
+
+  <div id="toast" role="status" hidden></div>
+
+  <dialog id="hand-dialog">
+    <form method="dialog" id="hand-form"></form>
+  </dialog>
+
+  <dialog id="menu-dialog">
+    <h2>Game</h2>
+    <div id="settings"></div>
+    <div class="actions">
+      <button type="button" id="new-game" class="danger">New game</button>
+      <button type="button" id="menu-close" class="primary">Done</button>
+    </div>
+  </dialog>
+</body>
+</html>
